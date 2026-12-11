@@ -1,3 +1,49 @@
+# Triangle v1 (Archived)
+
+> **Note:** Triangle v1 is deprecated and fundamentally broken as a benchmark. The code and leaderboards are kept as an archive.
+
+
+## What Triangle v1 Actually Did
+
+Triangle v1 is a minimal Vulkan graphics engine designed to push rendering a single triangle to as much FPS as possible:
+
+- **Small window:** It opens a `7x6` window and renders a single red triangle.
+- **Static command buffer:** A single primary command buffer is recorded once at startup and re-submitted repeatedly on a dedicated high-priority render thread pinned to a core.
+- **No sync:** The render loop doesn't use fences and semaphores. This was done due to the waiting on the GPU taking a lot of the render time and the GPU being idle a lot due to it.
+- **Counter on different thread:** After each render call, the render thread increments the frame counter. The main thread uses this to calculate the fps value once per second.
+- **Flags:** Supports `--use-igpu` and `--use-llvmpipe` to target integrated GPUs or software rendering.
+
+---
+
+## Why Triangle v1 Is Broken
+
+If you look at the leaderboard, it's obvious that v1 didn't really measure GPU rendering performance.
+Here is why:
+
+### 1. Dropped GPU sync (missing semaphores, fences, and image acquisition)
+Profiling showed that an estimated half the frame time was spent waiting on GPU sync (semaphores/fences). To get more actually rendered frames we had to remove it, at the cost of the counter not being verified rendered frames.
+Because the CPU never waits for the GPU or swapchain, there is no guarantee the GPU actually rendered all frames. The loop just makes draw-calls as fast as it can, meaning frames are most likely being dropped, overwritten in-flight, or never fully rasterized.
+
+### 2. Res is too small (`7x6` 2D)
+A `7x6` framebuffer is 42 pixels total, with shading, raster, and memory bandwidth costing basically nothing. Because GPU work per frame is nothing, v1 mostly benchmarks how fast the CPU can submit draw calls.
+
+### 3. CPU to GPU latency favoring iGPUs
+Since draw-calls and CPU to GPU speed overhead matters a lot at these high numbers, integrated GPUs and fast single-core devices can easily beat much stronger devices.
+
+### 4. Compositor bottleneck
+v1 renders through a normal window surface through the compositor rather than drawing directly to the display. due to this the compositor and OS became one of the biggest bottlenecks. Swapping to `labwc` produced huge jumps that were unrelated to performance.
+
+### 5. Loose measurement spec & decoupled FPS counter
+v1 had no spec defining what counted as a rendered frame (driver submission / presentation / completed GPU raster). The FPS printout simply used incremented counter on a loop on another thread, without GPU timestamps, completion barriers, or hardware performance counters verifying that frames were actually rendered.
+
+### 6. No anti-cheat or frame verification
+Verification of results were based on trust that scores were legitimately rendered. Anyone could modify the code to inflate the counter. Submissions were judged mostly by vibes and only actually checked on the higher scores.
+
+### 7. No formal categories
+The leaderboards mixed standard Vulkan desktop runs with meme devices, like an HP Prime G2 graphing calculator that didn't support the actual code.
+
+---
+
 # INSTRUCTIONS
 
 You'll need: clang, gcc, vulkan-loader, vulkan-headers, glfw, sdl3, pkg-config, glm, lld. 
